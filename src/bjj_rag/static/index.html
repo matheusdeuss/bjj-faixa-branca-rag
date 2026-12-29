@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BJJ Faixa Branca — Assistente RAG</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="belt-stripe" aria-hidden="true">
+    <span class="belt-bar"></span>
+  </div>
+
+  <main class="container">
+    <header class="hero">
+      <div class="hero-top">
+        <span class="badge">RAG · LangChain + OpenAI + ChromaDB</span>
+        <span id="status-pill" class="status-pill status-loading">Verificando ambiente…</span>
+      </div>
+      <h1>Assistente de Fundamentos de BJJ</h1>
+      <p class="subtitle">
+        Respostas fundamentadas exclusivamente no manual de posições para faixa branca,
+        com citação dos trechos e páginas recuperados.
+      </p>
+    </header>
+
+    <section id="config-banner" class="banner hidden" role="alert">
+      <strong>OPENAI_API_KEY não detectada.</strong>
+      Copie <code>.env.example</code> para <code>.env</code>, informe sua chave da OpenAI
+      e reinicie o servidor para fazer consultas reais ao manual.
+    </section>
+
+    <section class="card query-card">
+      <form id="ask-form">
+        <label for="question-input" class="field-label">Sua dúvida sobre fundamentos de BJJ</label>
+        <textarea
+          id="question-input"
+          rows="3"
+          maxlength="1000"
+          placeholder="Ex.: Qual um dos quatro rolamentos essenciais que um faixa branca deve aprender primeiro?"
+          required
+        ></textarea>
+
+        <div class="form-footer">
+          <label class="topk-control" for="topk-select">
+            <span>Trechos recuperados (top-k)</span>
+            <select id="topk-select">
+              <option value="2">2</option>
+              <option value="3" selected>3</option>
+              <option value="4">4</option>
+              <option value="5">5</option>
+            </select>
+          </label>
+          <button id="submit-btn" type="submit">Consultar manual</button>
+        </div>
+      </form>
+
+      <div class="suggestions-block">
+        <span class="suggestions-label">Perguntas sugeridas</span>
+        <div id="suggestions-list" class="suggestions-list"></div>
+      </div>
+    </section>
+
+    <section id="error-box" class="banner banner-error hidden" role="alert"></section>
+
+    <section id="result-section" class="result-grid hidden" aria-live="polite">
+      <article class="card answer-card">
+        <div class="card-header">
+          <h2>Resposta fundamentada</h2>
+          <span id="answer-meta" class="meta-tag"></span>
+        </div>
+        <p id="answer-question" class="asked-question"></p>
+        <div id="answer-text" class="answer-body"></div>
+      </article>
+
+      <aside class="card sources-card">
+        <div class="card-header">
+          <h2>Fontes recuperadas</h2>
+          <span id="sources-count" class="meta-tag"></span>
+        </div>
+        <div id="sources-list" class="sources-list"></div>
+      </aside>
+    </section>
+
+    <section id="history-section" class="card history-card hidden">
+      <div class="card-header">
+        <h2>Consultas desta sessão</h2>
+      </div>
+      <ul id="history-list" class="history-list"></ul>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span id="footer-info">bjj-faixa-branca-rag · Respostas ancoradas em manual PDF</span>
+  </footer>
+
+  <script src="/static/app.js" defer></script>
+</body>
+</html>

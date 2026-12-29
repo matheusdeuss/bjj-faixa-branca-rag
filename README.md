@@ -1,96 +1,101 @@
 # bjj-faixa-branca-rag
 
-Domain-specific **Retrieval-Augmented Generation (RAG)** assistant that answers Brazilian Jiu-Jitsu (BJJ) white-belt fundamentals questions grounded on a Portuguese PDF manual, built with **LangChain**, **ChromaDB**, and **OpenAI**.
+Domain-specific **Retrieval-Augmented Generation (RAG)** assistant for Brazilian Jiu-Jitsu (BJJ) white-belt fundamentals grounded on a Portuguese PDF manual — featuring a modular Python RAG pipeline, a **FastAPI** backend + lightweight web UI with source citations, offline `pytest` suite, and the original exploratory notebook preserved in `notebooks/`.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-    A[PDF Manual<br/>8 pages] --> B[PyPDFLoader]
-    B --> C[RecursiveCharacterTextSplitter<br/>size=500, overlap=120 -> 48 chunks]
-    C --> D[OpenAIEmbeddings<br/>text-embedding-3-small]
-    D --> E[(ChromaDB<br/>local persistence)]
-    Q[User Question] --> F[Similarity Retriever<br/>top-k = 3]
-    E --> F
-    F --> G[RetrievalQA<br/>chain_type='stuff' + gpt-4o-mini]
-    G --> H[Grounded Answer +<br/>Source Chunks & Pages]
+    UI[Web UI<br/>HTML/CSS/JS] -->|POST /api/ask| API[FastAPI Backend<br/>src/bjj_rag/api.py]
+    API --> PIPE[BjjRagPipeline<br/>src/bjj_rag/pipeline.py]
+    PDF[data/manual_posicoes_faixa_branca_jiu_jitsu.pdf<br/>8 pages] --> ING[PyPDFLoader +<br/>RecursiveCharacterTextSplitter<br/>size=500, overlap=120]
+    ING --> EMB[OpenAIEmbeddings<br/>text-embedding-3-small]
+    EMB --> VDB[(ChromaDB<br/>local persistence)]
+    PIPE -->|top-k similarity| VDB
+    PIPE -->|grounded prompt| LLM[ChatOpenAI<br/>gpt-4o-mini]
+    LLM --> API
+    API -->|answer + source chunks & pages| UI
 ```
 
-### Pipeline Details (from `bjj-faixa-branca-rag.ipynb`)
+## Key Features
 
-1. **Document loading:** `PyPDFLoader` loads `manual_posicoes_faixa_branca_jiu_jitsu.pdf` (8 pages).
-2. **Chunking:** `RecursiveCharacterTextSplitter` splits the text into **48 chunks** (`chunk_size=500`, `chunk_overlap=120`) to preserve context across boundaries.
-3. **Embeddings & Vector Store:** Each chunk is embedded with OpenAI `text-embedding-3-small` (`OpenAIEmbeddings`) and persisted locally in **ChromaDB** at `./chroma_manual_posicoes_faixa_branca_jiu_jitsu`.
-4. **Retrieval:** `vectorstore.as_retriever(search_type="similarity", search_kwargs={"k": 3})` retrieves the 3 most relevant chunks for each query.
-5. **Generation & Citations:** `RetrievalQA.from_chain_type` (`chain_type="stuff"`, `return_source_documents=True`) injects the retrieved context into `ChatOpenAI(model="gpt-4o-mini")` and returns both the answer and the source excerpts (`source` and `page` metadata).
-
-## Stack
-
-| Component | Implementation |
-| --- | --- |
-| Language & Runtime | Python 3, Jupyter Notebook |
-| Orchestration | `langchain`, `langchain-community`, `langchain-text-splitters`, `langchain-openai` |
-| PDF Loader | `pypdf` (`PyPDFLoader`) |
-| Embeddings | OpenAI `text-embedding-3-small` |
-| Vector Store | `chromadb` (local persistence) |
-| LLM | OpenAI `gpt-4o-mini` |
+- **Modular RAG package (`src/bjj_rag/`):** separated configuration (`config.py`), typed models (`models.py`), PDF ingestion & metadata normalization (`ingestion.py`), grounded prompting (`prompt.py`), and dependency-injectable pipeline (`pipeline.py`).
+- **Web UI + REST API (`src/bjj_rag/api.py` + `static/`):** clean local web app with one-click suggested questions, configurable `top-k` retrieval, grounded answers, expandable retrieved source chunks with 1-based page numbers, session history, and graceful setup feedback when `OPENAI_API_KEY` is missing.
+- **Offline unit & API tests (`tests/`):** fast `pytest` suite covering config validation, page/metadata normalization, prompt formatting, empty retrieval handling, missing API key handling, and FastAPI endpoints via `TestClient` (no OpenAI key required).
+- **Original notebook preserved:** `notebooks/bjj-faixa-branca-rag.ipynb` remains untouched for step-by-step study.
 
 ## Repository Structure
 
 ```text
 bjj-faixa-branca-rag/
-├── bjj-faixa-branca-rag.ipynb                  # End-to-end RAG notebook
-├── manual_posicoes_faixa_branca_jiu_jitsu.pdf  # Domain PDF manual (PT-BR, 8 pages)
-├── .gitignore                                  # Ignores generated /chroma_* directories
-└── README.md
+├── data/
+│   └── manual_posicoes_faixa_branca_jiu_jitsu.pdf   # Domain PDF manual (PT-BR, 8 pages)
+├── notebooks/
+│   └── bjj-faixa-branca-rag.ipynb                   # Original exploratory notebook
+├── src/bjj_rag/
+│   ├── config.py                                    # Env-backed RagConfig
+│   ├── models.py                                    # SourceChunk & RagAnswer dataclasses
+│   ├── ingestion.py                                 # PyPDFLoader + RecursiveCharacterTextSplitter
+│   ├── prompt.py                                    # Grounded system prompt + suggested questions
+│   ├── pipeline.py                                  # BjjRagPipeline (ChromaDB + OpenAI)
+│   ├── api.py                                       # FastAPI app & CLI entrypoint (bjj-rag-web)
+│   └── static/                                      # Web frontend (index.html, styles.css, app.js)
+├── tests/
+│   ├── test_config.py
+│   ├── test_prompt_and_pipeline.py
+│   └── test_api.py
+├── .env.example
+└── pyproject.toml
 ```
 
-> `./chroma_manual_posicoes_faixa_branca_jiu_jitsu/` is created locally on first run and excluded from version control.
+> `./chroma_manual_posicoes_faixa_branca_jiu_jitsu/` is generated locally on first query and excluded from git via `.gitignore`.
 
-## How to Run
+## Quickstart
 
-### Prerequisites
-
-- Python 3.8+
-- An OpenAI API key (`OPENAI_API_KEY`)
-
-### 1. Install dependencies
+### 1. Install
 
 ```bash
-pip install langchain langchain-community langchain-openai chromadb pypdf
+python -m venv .venv
+source .venv/bin/activate      # Linux / macOS
+# .venv\Scripts\activate       # Windows
+
+pip install -e ".[dev]"
 ```
 
-### 2. Set your OpenAI API key
-
-**Linux / macOS:**
+### 2. Configure environment
 
 ```bash
-export OPENAI_API_KEY="your-api-key"
+cp .env.example .env
+# Edit .env and set OPENAI_API_KEY=your-key
 ```
 
-**Windows (PowerShell):**
+### 3. Run the web app (one command)
 
-```powershell
-$env:OPENAI_API_KEY = "your-api-key"
+```bash
+bjj-rag-web
+# or: uvicorn bjj_rag.api:app --reload
 ```
 
-**Windows (CMD):**
+Open [http://127.0.0.1:8000](http://127.0.0.1:8000) in your browser.
 
-```cmd
-set OPENAI_API_KEY=your-api-key
+> **Security note:** Keep `BJJ_RAG_HOST=127.0.0.1` for local development. Do **not** bind to `0.0.0.0` or expose `/api/ask` to untrusted networks without adding authentication and rate limiting, as every request consumes your `OPENAI_API_KEY`.
+
+### API Endpoints
+
+- `GET /` — Web interface
+- `GET /api/health` — Environment status (`api_key_configured`, `pdf_exists`, models, chunking params)
+- `GET /api/suggestions` — Curated BJJ white-belt starter questions
+- `POST /api/ask` — Body `{"question": "...", "top_k": 3}` -> grounded answer + retrieved `sources`
+
+## Run Offline Tests & Lint
+
+```bash
+pytest -v
+ruff check src tests
 ```
 
-### 3. Execute the notebook
+## Stack
 
-1. Open `bjj-faixa-branca-rag.ipynb` in Jupyter Notebook, JupyterLab, or VS Code.
-2. Verify `CAMINHO_PDF` points to `manual_posicoes_faixa_branca_jiu_jitsu.pdf` (default).
-3. Run the cells sequentially.
-
-## Sample Q&A (from notebook outputs)
-
-The knowledge base and test queries are in Portuguese:
-
-- **Q:** *Qual um dos quatro rolamentos essenciais que um faixa branca deve aprender primeiro?*
-  - **A:** *Um dos quatro rolamentos essenciais que um faixa branca deve aprender primeiro é o rolamento lateral (queda de lado).* (Grounded on `manual_posicoes_faixa_branca_jiu_jitsu.pdf`, page 1)
-- **Q:** *Quanto tempo leva, em média, para um faixa branca conquistar o primeiro grau, e quantos graus tem a faixa branca no total?*
-  - **A:** *Em média, leva de 4 a 6 meses de treino constante para um faixa branca conquistar o primeiro grau. A faixa branca tem um total de até 4 graus, que são indicados por fitas pretas na ponteira da faixa.*
+- **AI & RAG:** Python, LangChain (`langchain`, `langchain-community`, `langchain-openai`, `langchain-text-splitters`), OpenAI (`gpt-4o-mini`, `text-embedding-3-small`), ChromaDB, PyPDF
+- **Web & API:** FastAPI, Uvicorn, Pydantic, HTML/CSS/Vanilla JS
+- **Quality:** Pytest, HTTPX (`TestClient`), Ruff
