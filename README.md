@@ -78,6 +78,8 @@ bjj-rag-web
 
 Open [http://127.0.0.1:8000](http://127.0.0.1:8000) in your browser.
 
+> **Security note:** Keep `BJJ_RAG_HOST=127.0.0.1` for local development. Do **not** bind to `0.0.0.0` or expose `/api/ask` to untrusted networks without adding authentication and rate limiting, as every request consumes your `OPENAI_API_KEY`.
+
 ### API Endpoints
 
 - `GET /` — Web interface

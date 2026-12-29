@@ -68,3 +68,58 @@ def test_ask_endpoint_returns_503_when_api_key_missing(monkeypatch: pytest.Monke
     res = client.post("/api/ask", json={"question": "Qual o primeiro rolamento?"})
     assert res.status_code == 503
     assert "OPENAI_API_KEY" in res.json()["detail"]
+
+
+def test_ask_endpoint_returns_502_json_on_provider_failure() -> None:
+    def failing_generate(_sys: str, _usr: str) -> str:
+        raise TimeoutError("upstream timeout")
+
+    pipeline = BjjRagPipeline(
+        config=RagConfig(),
+        retrieve_fn=lambda _q, _k: [
+            SourceChunk(
+                source="manual_posicoes_faixa_branca_jiu_jitsu.pdf",
+                page=1,
+                content="Trecho de contexto válido.",
+            )
+        ],
+        generate_fn=failing_generate,
+    )
+    client = TestClient(create_app(pipeline))
+
+    res = client.post("/api/ask", json={"question": "Qual o primeiro rolamento?"})
+    assert res.status_code == 502
+    assert res.headers["content-type"].startswith("application/json")
+    assert "TimeoutError" in res.json()["detail"]
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"question": ""},
+        {"question": "   "},
+        {"question": "a" * 1001},
+        {"question": "Pergunta válida", "top_k": 0},
+        {"question": "Pergunta válida", "top_k": 11},
+    ],
+)
+def test_ask_endpoint_returns_422_for_invalid_inputs(payload: dict[str, object]) -> None:
+    pipeline = BjjRagPipeline(
+        config=RagConfig(),
+        retrieve_fn=lambda _q, _k: [],
+        generate_fn=lambda _s, _u: "",
+    )
+    client = TestClient(create_app(pipeline))
+
+    res = client.post("/api/ask", json=payload)
+    assert res.status_code == 422
+
+
+def test_create_app_defers_invalid_env_until_request(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("BJJ_RAG_TOP_K", "nao-e-numero")
+    app_instance = create_app()
+    client = TestClient(app_instance)
+
+    res = client.get("/api/health")
+    assert res.status_code == 500
+    assert "Configuração de ambiente inválida" in res.json()["detail"]

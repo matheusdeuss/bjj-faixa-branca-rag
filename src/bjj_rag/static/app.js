@@ -105,9 +105,25 @@ async function submitQuestion(question) {
       }),
     });
 
-    const data = await response.json();
+    const contentType = response.headers.get("content-type") || "";
+    const isJson = contentType.includes("application/json");
+    const data = isJson ? await response.json() : null;
+
     if (!response.ok) {
-      showError(data.detail || "Não foi possível consultar o manual.");
+      const fallbackText = !isJson ? (await response.text()).trim() : "";
+      const detail =
+        (data &&
+          (typeof data.detail === "string"
+            ? data.detail
+            : JSON.stringify(data.detail))) ||
+        fallbackText ||
+        `Erro HTTP ${response.status} ao consultar o manual.`;
+      showError(detail);
+      return;
+    }
+
+    if (!data) {
+      showError("Resposta inesperada do servidor (conteúdo não-JSON).");
       return;
     }
 

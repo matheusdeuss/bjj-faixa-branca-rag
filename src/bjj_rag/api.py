@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import threading
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
@@ -49,8 +50,24 @@ class HealthResponse(BaseModel):
 
 
 def create_app(pipeline: BjjRagPipeline | None = None) -> FastAPI:
-    """Cria a aplicação FastAPI com pipeline injetável para testes offline."""
-    rag = pipeline or BjjRagPipeline(RagConfig.from_env())
+    """Cria a aplicação FastAPI com inicialização lazy e injeção para testes offline."""
+    pipeline_state: dict[str, BjjRagPipeline | None] = {"instance": pipeline}
+    init_lock = threading.Lock()
+
+    def get_pipeline() -> BjjRagPipeline:
+        if pipeline_state["instance"] is not None:
+            return pipeline_state["instance"]
+        with init_lock:
+            if pipeline_state["instance"] is None:
+                try:
+                    pipeline_state["instance"] = BjjRagPipeline(RagConfig.from_env())
+                except ValueError as exc:
+                    raise HTTPException(
+                        status_code=500,
+                        detail=f"Configuração de ambiente inválida: {exc}",
+                    ) from exc
+            return pipeline_state["instance"]
+
     application = FastAPI(
         title="BJJ Faixa Branca RAG",
         description="Assistente RAG de fundamentos de Jiu-Jitsu fundamentado em manual PDF.",
@@ -66,7 +83,7 @@ def create_app(pipeline: BjjRagPipeline | None = None) -> FastAPI:
 
     @application.get("/api/health", response_model=HealthResponse)
     def health() -> HealthResponse:
-        cfg = rag.config
+        cfg = get_pipeline().config
         return HealthResponse(
             status="ok",
             api_key_configured=bool(os.getenv("OPENAI_API_KEY", "").strip()),
@@ -85,6 +102,7 @@ def create_app(pipeline: BjjRagPipeline | None = None) -> FastAPI:
 
     @application.post("/api/ask", response_model=AskResponse)
     def ask(payload: AskRequest) -> AskResponse:
+        rag = get_pipeline()
         try:
             result = rag.ask(payload.question, top_k=payload.top_k)
         except ValueError as exc:
@@ -93,6 +111,14 @@ def create_app(pipeline: BjjRagPipeline | None = None) -> FastAPI:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
         except FileNotFoundError as exc:
             raise HTTPException(status_code=500, detail=str(exc)) from exc
+        except Exception as exc:
+            raise HTTPException(
+                status_code=502,
+                detail=(
+                    f"Erro ao consultar o provedor de IA ({type(exc).__name__}). "
+                    "Verifique a chave da OpenAI, limites de uso ou tente novamente."
+                ),
+            ) from exc
 
         return AskResponse(
             question=result.question,
